@@ -8,7 +8,7 @@ const jetbrains = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["lati
 
 export const metadata: Metadata = {
   title: "chat-sherlock",
-  description: "Import, browse and question your Snapchat chat history. Local, private, invite-only.",
+  description: "Import, browse and question your chat history (Snapchat or any chat as JSON). Local, private, invite-only.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

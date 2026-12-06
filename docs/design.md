@@ -21,7 +21,7 @@ Out of scope (for now)
 - **Group chats.** The importer detects them, lists them as "skipped", and never stores them.
 - Ollama / local models.
 - Hosting on Vercel/Supabase. (Code stays portable Postgres + Next.js.)
-- Postgres RLS (see §5), editing or sending messages, other platforms (importer is an adapter so WhatsApp etc. can come later).
+- Postgres RLS (see §5), editing or sending messages, dedicated importers for other platforms (other chats come in through the generic JSON format; the importer is an adapter so WhatsApp etc. can get their own later).
 
 ## 2. Stack
 
@@ -157,6 +157,16 @@ The export format is documented in [snapchat-export-format.md](snapchat-export-f
 - **Media** is modelled in `message_media` (a message can have several ids). Rows start unlinked (`media_id` NULL = "Missing"); every import links any waiting id whose file is in the backup, for selected or not-selected conversations alike. Most media is genuinely absent from exports, so "Missing" is the normal state.
 - Group chats are detected (conversation title, or more than one non-me sender), shown greyed out and never importable, even if a client sends their key.
 - Dry run on a real backup (17 conversations, ~249k messages): scan 1.5 s, import 6 s, re-import adds 0 rows.
+
+### As built: import platforms
+
+- The upload box has a source picker (**Snapchat** `.zip` / **Generic JSON** `.json`); the choice is sent as `?platform=` and stored in `imports.platform` (migration `0010`). The route rejects a file whose extension doesn't match the platform. Inbox files get their platform from the extension.
+- `src/server/importer/adapters.ts` maps each platform to `{ scan, commit }`; the worker jobs dispatch on `imports.platform`. Everything after normalization (dedupe, batch insert, stats, `conversation_imports`) is shared via `importConversation` / `refreshConversationStats` / `writeConversationImports` in `commit.ts`.
+- Generic format and how to add a platform: [generic-import-format.md](generic-import-format.md). Generic conversation keys are `generic:<key>`; Snapchat keys stay unprefixed.
+
+## User documentation
+
+`/docs` (signed-in, own layout, opened in a new tab from the sidebar **Docs** link) is the end-user guide: getting started, importing, the generic format, library, search, indexing/full analysis, Ask, settings, privacy, access. Content lives in `src/app/docs/content.tsx`; update it when user-visible behaviour changes.
 
 ## 8. Chat viewer and media
 

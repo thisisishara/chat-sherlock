@@ -9,8 +9,8 @@ import { getImport } from "@/server/data/imports";
 import { getPool } from "@/server/db";
 import { makeUser, resetDb } from "../support/tenancy";
 
-const post = (name: string, body: BodyInit | null) =>
-  POST(new Request(`http://localhost/api/imports?filename=${encodeURIComponent(name)}`, { method: "POST", body, ...(body ? { duplex: "half" } : {}) } as RequestInit));
+const post = (name: string, body: BodyInit | null, platform?: string) =>
+  POST(new Request(`http://localhost/api/imports?filename=${encodeURIComponent(name)}${platform ? `&platform=${platform}` : ""}`, { method: "POST", body, ...(body ? { duplex: "half" } : {}) } as RequestInit));
 
 beforeEach(async () => {
   await resetDb();
@@ -42,5 +42,25 @@ describe("POST /api/imports", () => {
     expect(existsSync(imp!.filePath!)).toBe(true);
     const jobs = await getPool().query("select kind from jobs where user_id = $1", [user.id]);
     expect(jobs.rows.map((r) => r.kind)).toEqual(["import.scan"]);
+  });
+
+  it("picks the platform and checks the extension against it", async () => {
+    const user = await makeUser("ok3", { approved: true });
+    session.userId = user.id;
+    expect((await post("chat.json", "{}")).status).toBe(400); // default is snapchat: .zip only
+    expect((await post("a.zip", "x", "generic")).status).toBe(400);
+    expect((await post("a.zip", "x", "whatsapp")).status).toBe(400);
+    const res = await post("chat.json", "{}", "generic");
+    expect(res.status).toBe(200);
+    const imp = await getImport(user.id, ((await res.json()) as { id: string }).id);
+    expect(imp).toMatchObject({ platform: "generic", filename: "chat.json" });
+    expect(imp!.filePath!.endsWith("backup.json")).toBe(true);
+  });
+
+  it("defaults to snapchat", async () => {
+    const user = await makeUser("ok4", { approved: true });
+    session.userId = user.id;
+    const res = await post("b.zip", "x");
+    expect((await getImport(user.id, ((await res.json()) as { id: string }).id))?.platform).toBe("snapchat");
   });
 });

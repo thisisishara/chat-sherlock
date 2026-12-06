@@ -4,8 +4,7 @@ import { rm } from "node:fs/promises";
 import { getDb } from "../db";
 import { imports } from "../db/schema";
 import type { Job } from "../jobs/queue";
-import { commitBackup } from "./commit";
-import { scanBackup } from "./scan";
+import { ADAPTERS } from "./adapters";
 import { stagingDir } from "./storage";
 
 async function load(job: Job) {
@@ -21,7 +20,7 @@ export async function handleScan(job: Job) {
   const imp = await load(job);
   try {
     if (!imp.filePath) throw new Error("backup file is gone");
-    const scan = await scanBackup(imp.userId, imp.id, imp.filePath);
+    const scan = await ADAPTERS[imp.platform].scan(imp.userId, imp.id, imp.filePath);
     await getDb().update(imports).set({ scan, status: "scanned", error: null, progress: null, updatedAt: new Date() }).where(eq(imports.id, imp.id));
   } catch (e) {
     await getDb().update(imports).set({ status: "failed", error: message(e), updatedAt: new Date() }).where(eq(imports.id, imp.id));
@@ -33,7 +32,7 @@ export async function handleCommit(job: Job) {
   const imp = await load(job);
   try {
     if (!imp.filePath || !imp.selection) throw new Error("nothing to import");
-    const stats = await commitBackup(imp.userId, imp.id, imp.filePath, imp.selection);
+    const stats = await ADAPTERS[imp.platform].commit(imp.userId, imp.id, imp.filePath, imp.selection);
     const cleanUp = imp.source === "upload";
     await getDb()
       .update(imports)

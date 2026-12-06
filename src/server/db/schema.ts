@@ -26,6 +26,7 @@ export const imports = pgTable("imports", {
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   filename: text("filename").notNull(),
   source: text("source", { enum: ["upload", "inbox"] }).notNull(),
+  platform: text("platform", { enum: ["snapchat", "generic"] }).notNull().default("snapchat"),
   filePath: text("file_path"),
   sizeBytes: bigint("size_bytes", { mode: "number" }),
   status: text("status", { enum: ["uploading", "uploaded", "scanning", "scanned", "importing", "completed", "failed"] }).notNull().default("uploaded"),

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/format";
+import { PLATFORMS } from "@/lib/platforms";
 import { requireApprovedUser } from "@/server/auth/session";
 import { getImport } from "@/server/data/imports";
 import { discard, rescan } from "../actions";
@@ -27,7 +28,7 @@ export default async function ImportDetail({ params }: { params: Promise<{ id: s
   return (
     <div className="space-y-6">
       {running && <AutoRefresh />}
-      <PageHeader title={imp.filename} subtitle={`${formatBytes(imp.sizeBytes)} · ${imp.source === "inbox" ? "from inbox folder" : "uploaded"}`}>
+      <PageHeader title={imp.filename} subtitle={`${PLATFORMS[imp.platform].label} · ${formatBytes(imp.sizeBytes)} · ${imp.source === "inbox" ? "from inbox folder" : "uploaded"}`}>
         <Badge variant={imp.status === "failed" ? "destructive" : "secondary"}>{imp.status}</Badge>
       </PageHeader>
 
@@ -59,7 +60,7 @@ export default async function ImportDetail({ params }: { params: Promise<{ id: s
       {imp.status === "scanned" && imp.scan && (
         <>
           <p className="text-sm text-muted-foreground">
-            {imp.scan.conversations.length} conversations found{imp.scan.meUsername ? ` for ${imp.scan.meUsername}` : ""} · {imp.scan.chatMediaFiles.toLocaleString()} media files in this backup.
+            {imp.scan.conversations.length} conversations found{imp.scan.meUsername ? ` for ${imp.scan.meUsername}` : ""}{imp.platform === "snapchat" ? ` · ${imp.scan.chatMediaFiles.toLocaleString()} media files in this backup` : ""}.
           </p>
           <SelectionTable importId={imp.id} conversations={imp.scan.conversations} />
           <form action={discard.bind(null, imp.id)}>

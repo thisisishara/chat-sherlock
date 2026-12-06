@@ -3,12 +3,12 @@ import { getPool } from "../db";
 import type { ImportStats } from "../db/schema";
 import { readFriendNames, setProgress } from "./common";
 import { extOf, mimeForExt, storeMedia } from "./storage";
-import { mediaIdFromFileName, normalizeConversation, readChatHistory, type NormalizedMessage } from "./snapchat";
+import { mediaIdFromFileName, normalizeConversation, readChatHistory, type NormalizedConversation, type NormalizedMessage } from "./snapchat";
 import { Zip, type ZipEntry } from "./zip";
 
 const BATCH = 2000;
 
-async function insertMessages(userId: string, conversationId: string, importId: string, batch: NormalizedMessage[]) {
+export async function insertMessages(userId: string, conversationId: string, importId: string, batch: NormalizedMessage[]) {
   const r = await getPool().query<{ id: string; content_hash: Buffer; inserted: boolean }>(
     `insert into messages (user_id, conversation_id, sent_at, sent_at_ms, sender_is_me, sender_username, kind, media_type, body, is_saved, content_hash, first_import_id)
      select $1::uuid, $2::uuid, to_timestamp(t.ms / 1000.0), t.ms, t.me, t.sender, t.kind, t.mtype, t.body, t.saved, t.hash, $3::uuid
@@ -53,6 +53,52 @@ async function insertMessages(userId: string, conversationId: string, importId: 
 }
 
 /**
+ * Upserts one normalized conversation and inserts its messages in batches.
+ * Shared by every platform adapter. `processed` is the running message count for progress.
+ */
+export async function importConversation(userId: string, importId: string, conv: NormalizedConversation, displayName: string, processed: number) {
+  const counterpart = conv.messages.find((m) => !m.senderIsMe)?.senderUsername ?? conv.key;
+  const c = await getPool().query<{ id: string }>(
+    `insert into conversations (user_id, key, display_name, counterpart_username) values ($1, $2, $3, $4)
+     on conflict (user_id, key) do update set display_name = excluded.display_name returning id`,
+    [userId, conv.key, displayName, counterpart],
+  );
+  const conversationId = c.rows[0].id;
+  let newMessages = 0;
+  let existingMessages = 0;
+  for (let i = 0; i < conv.messages.length; i += BATCH) {
+    const r = await insertMessages(userId, conversationId, importId, conv.messages.slice(i, i + BATCH));
+    newMessages += r.inserted;
+    existingMessages += r.existing;
+    processed += Math.min(BATCH, conv.messages.length - i);
+    await setProgress(userId, importId, { phase: "messages", done: processed, total: 0, label: `${conv.messages.length.toLocaleString()} messages in a conversation, ${processed.toLocaleString()} processed` });
+  }
+  return { conversationId, newMessages, existingMessages, processed };
+}
+
+export async function refreshConversationStats(conversationIds: string[]) {
+  if (!conversationIds.length) return;
+  await getPool().query(
+    `update conversations c set message_count = s.n, first_message_at = s.f, last_message_at = s.l
+     from (select conversation_id, count(*) as n, min(sent_at) as f, max(sent_at) as l from messages where conversation_id = any($1::uuid[]) group by 1) s
+     where c.id = s.conversation_id`,
+    [conversationIds],
+  );
+}
+
+export async function writeConversationImports(userId: string, importId: string, stats: ImportStats, convIds: Map<string, string>) {
+  for (const s of stats.conversations) {
+    const id = convIds.get(s.key)!;
+    await getPool().query(
+      `insert into conversation_imports (import_id, conversation_id, user_id, new_messages, existing_messages, new_media)
+       values ($1, $2, $3, $4, $5, $6) on conflict (import_id, conversation_id) do update
+       set new_messages = excluded.new_messages, existing_messages = excluded.existing_messages, new_media = excluded.new_media`,
+      [importId, id, userId, s.newMessages, s.existingMessages, s.newMedia],
+    );
+  }
+}
+
+/**
  * Imports the selected conversations, then copies every media file this backup contains that some
  * message is waiting for (including messages imported by earlier backups = back-fill).
  * Idempotent: running it again changes nothing.
@@ -77,41 +123,18 @@ export async function commitBackup(userId: string, importId: string, zipPath: st
 
     // ---- messages ----
     let processed = 0;
-    const totalMessages = 0; // unknown up front without a second pass; progress shows a running count
     for await (const { key, value } of readChatHistory(await zip.open(entry))) {
       if (!wanted.has(key)) continue;
       const conv = normalizeConversation(key, value);
       if (conv.isGroup) continue;
 
-      const counterpart = conv.messages.find((m) => !m.senderIsMe)?.senderUsername ?? key;
-      const c = await pool.query<{ id: string }>(
-        `insert into conversations (user_id, key, display_name, counterpart_username) values ($1, $2, $3, $4)
-         on conflict (user_id, key) do update set display_name = excluded.display_name returning id`,
-        [userId, key, names.get(key.toLowerCase()) ?? key, counterpart],
-      );
-      const conversationId = c.rows[0].id;
-      convIds.set(key, conversationId);
-
-      let created = 0;
-      let existing = 0;
-      for (let i = 0; i < conv.messages.length; i += BATCH) {
-        const r = await insertMessages(userId, conversationId, importId, conv.messages.slice(i, i + BATCH));
-        created += r.inserted;
-        existing += r.existing;
-        processed += Math.min(BATCH, conv.messages.length - i);
-        await setProgress(userId, importId, { phase: "messages", done: processed, total: totalMessages, label: `${conv.messages.length.toLocaleString()} messages in a conversation, ${processed.toLocaleString()} processed` });
-      }
-      stats.conversations.push({ key, newMessages: created, existingMessages: existing, newMedia: 0 });
+      const r = await importConversation(userId, importId, conv, names.get(key.toLowerCase()) ?? key, processed);
+      processed = r.processed;
+      convIds.set(key, r.conversationId);
+      stats.conversations.push({ key, newMessages: r.newMessages, existingMessages: r.existingMessages, newMedia: 0 });
     }
 
-    if (convIds.size) {
-      await pool.query(
-        `update conversations c set message_count = s.n, first_message_at = s.f, last_message_at = s.l
-         from (select conversation_id, count(*) as n, min(sent_at) as f, max(sent_at) as l from messages where conversation_id = any($1::uuid[]) group by 1) s
-         where c.id = s.conversation_id`,
-        [[...convIds.values()]],
-      );
-    }
+    await refreshConversationStats([...convIds.values()]);
 
     // ---- media ----
     const waiting = (await pool.query<{ snap_media_id: string }>("select distinct snap_media_id from message_media where user_id = $1 and media_id is null", [userId])).rows
@@ -153,15 +176,7 @@ export async function commitBackup(userId: string, importId: string, zipPath: st
       }
     }
 
-    for (const s of stats.conversations) {
-      const id = convIds.get(s.key)!;
-      await pool.query(
-        `insert into conversation_imports (import_id, conversation_id, user_id, new_messages, existing_messages, new_media)
-         values ($1, $2, $3, $4, $5, $6) on conflict (import_id, conversation_id) do update
-         set new_messages = excluded.new_messages, existing_messages = excluded.existing_messages, new_media = excluded.new_media`,
-        [importId, id, userId, s.newMessages, s.existingMessages, s.newMedia],
-      );
-    }
+    await writeConversationImports(userId, importId, stats, convIds);
     return stats;
   } finally {
     zip.close();

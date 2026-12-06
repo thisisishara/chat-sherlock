@@ -17,7 +17,7 @@ export default async function LibraryPage() {
       <div>
         <PageHeader title="Library" subtitle="No conversations yet." />
         <div className="space-y-3 rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
-          <p>Import a Snapchat backup to get started.</p>
+          <p>Import a Snapchat backup or a generic JSON chat to get started.</p>
           <Button nativeButton={false} render={<Link href="/import" />}>Import a backup</Button>
         </div>
       </div>

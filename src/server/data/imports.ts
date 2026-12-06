@@ -6,10 +6,11 @@ import { getDb } from "../db";
 import { imports } from "../db/schema";
 import { enqueue } from "../jobs/queue";
 import { inboxDir, stagingDir } from "../importer/storage";
+import { platformForFile, type Platform } from "@/lib/platforms";
 
 export type Import = typeof imports.$inferSelect;
 
-export async function createImport(userId: string, p: { filename: string; source: "upload" | "inbox"; filePath: string | null; sizeBytes: number | null; status: Import["status"] }) {
+export async function createImport(userId: string, p: { filename: string; source: "upload" | "inbox"; platform?: Platform; filePath: string | null; sizeBytes: number | null; status: Import["status"] }) {
   const [row] = await getDb().insert(imports).values({ userId, ...p }).returning();
   return row;
 }
@@ -53,9 +54,9 @@ export async function discardImport(userId: string, id: string) {
   await getDb().delete(imports).where(and(eq(imports.id, id), eq(imports.userId, userId)));
 }
 
-export type InboxFile = { name: string; sizeBytes: number; modifiedAt: Date };
+export type InboxFile = { name: string; sizeBytes: number; modifiedAt: Date; platform: Platform };
 
-/** .zip files sitting in LOCAL_INBOX_DIR (read-only; never copied). */
+/** Importable files (.zip = Snapchat, .json = generic) sitting in LOCAL_INBOX_DIR (read-only; never copied). */
 export async function listInboxFiles(): Promise<InboxFile[]> {
   const dir = inboxDir();
   let names: string[];
@@ -66,20 +67,22 @@ export async function listInboxFiles(): Promise<InboxFile[]> {
   }
   const out: InboxFile[] = [];
   for (const name of names) {
-    if (!name.toLowerCase().endsWith(".zip")) continue;
+    const platform = platformForFile(name);
+    if (!platform) continue;
     const s = await stat(path.join(dir, name)).catch(() => null);
-    if (s?.isFile()) out.push({ name, sizeBytes: s.size, modifiedAt: s.mtime });
+    if (s?.isFile()) out.push({ name, sizeBytes: s.size, modifiedAt: s.mtime, platform });
   }
   return out.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
 }
 
 /** Registers an inbox file as an import and starts scanning it in place. */
 export async function importFromInbox(userId: string, name: string) {
-  if (name !== path.basename(name) || !name.toLowerCase().endsWith(".zip")) throw new Error("Invalid file name");
+  const platform = platformForFile(name);
+  if (name !== path.basename(name) || !platform) throw new Error("Invalid file name");
   const abs = path.join(inboxDir(), name);
   const s = await stat(abs).catch(() => null);
   if (!s?.isFile()) throw new Error("File not found in the inbox");
-  const imp = await createImport(userId, { filename: name, source: "inbox", filePath: abs, sizeBytes: s.size, status: "uploaded" });
+  const imp = await createImport(userId, { filename: name, source: "inbox", platform, filePath: abs, sizeBytes: s.size, status: "uploaded" });
   await queueScan(userId, imp.id);
   return imp;
 }
