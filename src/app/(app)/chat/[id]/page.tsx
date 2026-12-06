@@ -26,7 +26,8 @@ export default async function ChatPage({ params, searchParams }: { params: Promi
 
   const around = int(sp.around);
   const back = safeBack(sp.back);
-  const page = await listMessages(user.id, id, { around, limit: 60 });
+  const start = around === undefined && sp.start === "1";
+  const page = await listMessages(user.id, id, start ? { first: true, limit: 60 } : { around, limit: 60 });
 
   return (
     <div className="-m-8 flex h-screen flex-col">
@@ -37,7 +38,7 @@ export default async function ChatPage({ params, searchParams }: { params: Promi
               <Link href={back} className="text-xs text-muted-foreground hover:underline">← Back to {backLabel(back)}</Link>
               {around !== undefined && <Link href={withBack(`/chat/${id}`, back)} className="text-xs text-muted-foreground hover:underline">Latest messages</Link>}
             </div>
-          ) : around !== undefined ? (
+          ) : around !== undefined || start ? (
             <div className="flex gap-3">
               <BackButton fallback="/">← Back</BackButton>
               <Link href={`/chat/${id}`} className="text-xs text-muted-foreground hover:underline">Latest messages</Link>
@@ -61,7 +62,7 @@ export default async function ChatPage({ params, searchParams }: { params: Promi
       {page.messages.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted-foreground">No messages.</p>
       ) : (
-        <ChatThread key={around ?? "latest"} conversationId={id} initial={page} highlightId={around} partner={convo.displayName} />
+        <ChatThread key={around ?? (start ? "start" : "latest")} conversationId={id} initial={page} highlightId={around} startAtTop={start} partner={convo.displayName} />
       )}
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownIcon, FileQuestionIcon, ImageIcon, Loader2Icon, MicIcon, SmileIcon, SparklesIcon, StarIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, FileQuestionIcon, ImageIcon, Loader2Icon, MicIcon, SmileIcon, SparklesIcon, StarIcon, XIcon } from "lucide-react";
 import { loadMore } from "@/app/(app)/chat/[id]/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,11 +98,14 @@ export function ChatThread({
   conversationId,
   initial,
   highlightId,
+  startAtTop,
   partner,
 }: {
   conversationId: string;
   initial: { messages: ChatMessage[]; hasOlder: boolean; hasNewer: boolean };
   highlightId?: number;
+  /** Opened with "Oldest": start scrolled to the first message. */
+  startAtTop?: boolean;
   partner: string;
 }) {
   const [messages, setMessages] = useState(initial.messages);
@@ -111,7 +114,8 @@ export function ChatThread({
   const [loading, setLoading] = useState<"older" | "newer" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [nearBottom, setNearBottom] = useState(true);
+  const [nearBottom, setNearBottom] = useState(!startAtTop);
+  const [nearTop, setNearTop] = useState(!!startAtTop);
   const [highlight, setHighlight] = useState(highlightId);
   const [selected, setSelected] = useState<Set<number>>(new Set());
 
@@ -126,15 +130,15 @@ export function ChatThread({
     messagesRef.current = messages;
   });
 
-  // Initial position: the searched message, otherwise the newest message.
+  // Initial position: the searched message, the first message ("Oldest"), otherwise the newest message.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const target = highlightId ? el.querySelector<HTMLElement>(`#m-${highlightId}`) : null;
     if (target) target.scrollIntoView({ block: "center" });
-    else el.scrollTop = el.scrollHeight;
+    else el.scrollTop = startAtTop ? 0 : el.scrollHeight;
     setReady(true);
-  }, [highlightId]);
+  }, [highlightId, startAtTop]);
 
   useEffect(() => {
     if (!highlightId) return;
@@ -204,6 +208,8 @@ export function ChatThread({
     if (!el) return;
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 300;
     setNearBottom((v) => (v === near ? v : near));
+    const top = el.scrollTop < 300;
+    setNearTop((v) => (v === top ? v : top));
   }, []);
 
   const onToggle = useCallback((id: number, shift: boolean) => {
@@ -223,6 +229,7 @@ export function ChatThread({
 
   const selecting = selected.size > 0;
   const showJump = hasNewer || !nearBottom;
+  const showOldest = hasOlder || !nearTop;
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -256,6 +263,20 @@ export function ChatThread({
         </div>
         <div ref={bottomSentinel} className="h-px" />
       </div>
+
+      {showOldest && !selecting && (
+        <div className="absolute top-4 right-6">
+          {hasOlder ? (
+            <Button nativeButton={false} size="sm" variant="secondary" className="shadow-md" render={<Link href={`/chat/${conversationId}?start=1`} />}>
+              <ArrowUpIcon /> Jump to oldest
+            </Button>
+          ) : (
+            <Button size="sm" variant="secondary" className="shadow-md" onClick={() => scroller.current?.scrollTo({ top: 0, behavior: "smooth" })}>
+              <ArrowUpIcon /> Oldest
+            </Button>
+          )}
+        </div>
+      )}
 
       {showJump && !selecting && (
         <div className="absolute bottom-4 right-6">

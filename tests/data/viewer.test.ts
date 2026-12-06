@@ -87,6 +87,17 @@ describe("listMessages", () => {
     expect(p2.hasNewer).toBe(true);
   });
 
+  it("returns the first page for the Oldest jump, then pages forward to the end", async () => {
+    const all = (await listMessages(a.userId, a.convo, { limit: 1000 })).messages;
+    const p = await listMessages(a.userId, a.convo, { first: true, limit: 3 });
+    expect(p.messages.map((m) => m.id)).toEqual(all.slice(0, 3).map((m) => m.id));
+    expect(p).toMatchObject({ hasOlder: false, hasNewer: all.length > 3 });
+    const last = p.messages.at(-1)!;
+    const next = await listMessages(a.userId, a.convo, { after: { ms: last.sentAtMs, id: last.id }, limit: 1000 });
+    expect([...p.messages, ...next.messages].map((m) => m.id)).toEqual(all.map((m) => m.id));
+    expect((await listMessages(b.userId, a.convo, { first: true })).messages).toEqual([]);
+  });
+
   it("returns a window around a message", async () => {
     const [hit] = (await keywordSearch(a.userId, { terms: ["pineapple"] }, { conversationId: a.convo })).hits;
     const p = await listMessages(a.userId, a.convo, { around: hit.id, limit: 6 });

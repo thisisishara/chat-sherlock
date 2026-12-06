@@ -53,7 +53,7 @@ export type Page = { messages: ChatMessage[]; hasOlder: boolean; hasNewer: boole
 export async function listMessages(
   userId: string,
   conversationId: string,
-  opts: { before?: { ms: number; id: number }; around?: number; after?: { ms: number; id: number }; limit?: number } = {},
+  opts: { before?: { ms: number; id: number }; around?: number; after?: { ms: number; id: number }; first?: boolean; limit?: number } = {},
 ): Promise<Page> {
   const limit = opts.limit ?? 100;
   const db = getDb();
@@ -68,6 +68,11 @@ export async function listMessages(
     const newer = (await db.execute(sql`${SELECT(userId)} WHERE ${scope} AND (m.sent_at_ms, m.id) > (${a.ms}, ${a.id}) ORDER BY m.sent_at_ms, m.id LIMIT ${half + 1}`)).rows;
     rows = [...older.slice(0, half + 1).reverse(), ...newer.slice(0, half)];
     return { messages: mapRows(rows), hasOlder: older.length > half + 1, hasNewer: newer.length > half };
+  }
+  if (opts.first) {
+    // The very beginning of the chat (the "Oldest" jump).
+    const r = (await db.execute(sql`${SELECT(userId)} WHERE ${scope} ORDER BY m.sent_at_ms, m.id LIMIT ${limit + 1}`)).rows;
+    return { messages: mapRows(r.slice(0, limit)), hasOlder: false, hasNewer: r.length > limit };
   }
   if (opts.after) {
     const r = (await db.execute(sql`${SELECT(userId)} WHERE ${scope} AND (m.sent_at_ms, m.id) > (${opts.after.ms}, ${opts.after.id}) ORDER BY m.sent_at_ms, m.id LIMIT ${limit + 1}`)).rows;
