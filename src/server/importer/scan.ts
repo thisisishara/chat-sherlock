@@ -3,17 +3,17 @@ import { getPool } from "../db";
 import type { ScanConversation, ScanResult } from "../db/schema";
 import { isMediaKind, mediaIdFromFileName, normalizeConversation, readChatHistory, ExportFormatError } from "./snapchat";
 import { Zip } from "./zip";
-import { readFriendNames, setProgress } from "./common";
+import { readFriendNames, resolveConversationKey, setProgress } from "./common";
 
 const CHAT_HISTORY = "json/chat_history.json";
 
 /** Counts how many of these hashes already exist for the conversation. */
 export async function countExisting(userId: string, key: string, hashes: Buffer[]): Promise<number> {
-  const conv = await getPool().query<{ id: string }>("select id from conversations where user_id = $1 and key = $2", [userId, key]);
-  if (!conv.rowCount) return 0;
+  const conv = await resolveConversationKey(userId, key);
+  if (!conv) return 0;
   let n = 0;
   for (let i = 0; i < hashes.length; i += 5000) {
-    const r = await getPool().query<{ n: string }>("select count(*) as n from messages where conversation_id = $1 and content_hash = any($2::bytea[])", [conv.rows[0].id, hashes.slice(i, i + 5000)]);
+    const r = await getPool().query<{ n: string }>("select count(*) as n from messages where conversation_id = $1 and content_hash = any($2::bytea[])", [conv.id, hashes.slice(i, i + 5000)]);
     n += Number(r.rows[0].n);
   }
   return n;

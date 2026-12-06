@@ -146,7 +146,8 @@ export const DOCS: DocPage[] = [
           missing before (“back-fill”).
         </P>
         <Note>
-          Chats from different sources never merge: a generic chat keyed “alex” and a Snapchat chat with “alex” are two separate conversations.
+          Chats from different sources never merge on their own: a generic chat keyed “alex” and a Snapchat chat with “alex” stay separate. If they
+          are the same conversation, use <A href="/docs/library#merge">Merge</A> on the chat page.
         </Note>
         <H2>If something goes wrong</H2>
         <UL>
@@ -235,6 +236,24 @@ export const DOCS: DocPage[] = [
           Hover a message and tick its checkbox, then shift-click to extend. The bar at the bottom offers <b>Explain / Ask</b>, which opens Ask with
           those messages (up to 500) as the scope.
         </P>
+        <H2 id="merge">Merging chats</H2>
+        <P>
+          When two chats are the same conversation, for example you started talking on one app and moved to Snapchat, open the one to fold in
+          and choose <b>Merge</b>, then pick the chat to merge it into.
+        </P>
+        <UL>
+          <li>Every message moves into the chosen chat, in date order, and the merged-away chat disappears from the Library.</li>
+          <li>
+            Sender names are unified: your messages take your name in the chosen chat, theirs take the other person’s name there. Who sent what is
+            kept exactly.
+          </li>
+          <li>Importing the merged-away chat’s export again later adds any new messages to the merged chat, without duplicates.</li>
+          <li>
+            Its own search index and analysis are dropped. If the chosen chat was indexed or analysed, its Analysis panel shows the moved messages as
+            not yet processed: run it again and only those are sent.
+          </li>
+          <li>Ask threads about the merged-away chat now point at the merged chat. A merge can’t be undone.</li>
+        </UL>
         <H2>Deleting a chat</H2>
         <P>Deleting a chat removes its messages, analysis and import history from the database. Importing the same export again brings it back.</P>
       </>

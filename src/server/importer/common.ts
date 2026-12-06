@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
-import { getDb } from "../db";
+import { getDb, getPool } from "../db";
 import { imports, type Progress } from "../db/schema";
 import type { Zip } from "./zip";
 
@@ -13,6 +13,21 @@ export async function setProgress(userId: string, importId: string, progress: Pr
   if (progress.done > 0 && progress.done !== progress.total && now - last < 500) return;
   lastWrite.set(importId, now);
   await getDb().update(imports).set({ progress, updatedAt: new Date() }).where(and(eq(imports.id, importId), eq(imports.userId, userId)));
+}
+
+/**
+ * The stored conversation an import key belongs to: the chat with that key, or the chat it was merged into
+ * (conversation_aliases). Null when it has never been imported.
+ */
+export async function resolveConversationKey(userId: string, key: string): Promise<{ id: string; aliased: boolean } | null> {
+  const r = await getPool().query<{ id: string; aliased: boolean }>(
+    `select id, false as aliased from conversations where user_id = $1 and key = $2
+     union all
+     select conversation_id, true from conversation_aliases where user_id = $1 and key = $2
+     limit 1`,
+    [userId, key],
+  );
+  return r.rows[0] ?? null;
 }
 
 /** username (lower-case) -> display name, from json/friends.json. Best effort. */

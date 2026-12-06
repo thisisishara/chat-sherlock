@@ -1,7 +1,7 @@
 import "server-only";
 import { getPool } from "../db";
 import type { ImportStats } from "../db/schema";
-import { readFriendNames, setProgress } from "./common";
+import { readFriendNames, resolveConversationKey, setProgress } from "./common";
 import { extOf, mimeForExt, storeMedia } from "./storage";
 import { mediaIdFromFileName, normalizeConversation, readChatHistory, type NormalizedConversation, type NormalizedMessage } from "./snapchat";
 import { Zip, type ZipEntry } from "./zip";
@@ -57,13 +57,28 @@ export async function insertMessages(userId: string, conversationId: string, imp
  * Shared by every platform adapter. `processed` is the running message count for progress.
  */
 export async function importConversation(userId: string, importId: string, conv: NormalizedConversation, displayName: string, processed: number) {
-  const counterpart = conv.messages.find((m) => !m.senderIsMe)?.senderUsername ?? conv.key;
-  const c = await getPool().query<{ id: string }>(
-    `insert into conversations (user_id, key, display_name, counterpart_username) values ($1, $2, $3, $4)
-     on conflict (user_id, key) do update set display_name = excluded.display_name returning id`,
-    [userId, conv.key, displayName, counterpart],
-  );
-  const conversationId = c.rows[0].id;
+  const existing = await resolveConversationKey(userId, conv.key);
+  let conversationId: string;
+  if (existing?.aliased) {
+    // Merged into another chat: add there, under that chat's names, and leave its title alone.
+    conversationId = existing.id;
+    const names = await getPool().query<{ other: string; me: string | null }>(
+      `select c.counterpart_username as other,
+              (select sender_username from messages where conversation_id = c.id and sender_is_me limit 1) as me
+       from conversations c where c.id = $1`,
+      [conversationId],
+    );
+    const { me, other } = names.rows[0];
+    conv = { ...conv, messages: conv.messages.map((m) => ({ ...m, senderUsername: m.senderIsMe ? (me ?? m.senderUsername) : other })) };
+  } else {
+    const counterpart = conv.messages.find((m) => !m.senderIsMe)?.senderUsername ?? conv.key;
+    const c = await getPool().query<{ id: string }>(
+      `insert into conversations (user_id, key, display_name, counterpart_username) values ($1, $2, $3, $4)
+       on conflict (user_id, key) do update set display_name = excluded.display_name returning id`,
+      [userId, conv.key, displayName, counterpart],
+    );
+    conversationId = c.rows[0].id;
+  }
   let newMessages = 0;
   let existingMessages = 0;
   for (let i = 0; i < conv.messages.length; i += BATCH) {

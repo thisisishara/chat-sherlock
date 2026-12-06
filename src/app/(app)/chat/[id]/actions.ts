@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { requireApprovedUser } from "@/server/auth/session";
 import { deleteConversation } from "@/server/data/conversations";
+import { listMergeTargets, mergeConversation, previewMerge, type MergePreview, type MergeTarget } from "@/server/data/merge";
 import { getConversation, listMessages, type ChatMessage } from "@/server/data/messages";
 
 const UUID = /^[0-9a-f-]{36}$/;
@@ -26,4 +27,23 @@ export async function deleteChatAction(conversationId: string, typedName: string
   const r = await deleteConversation(user.id, conversationId);
   if (!r.ok) return { error: r.error };
   redirect("/");
+}
+
+export async function mergeTargetsAction(sourceId: string): Promise<MergeTarget[]> {
+  const user = await requireApprovedUser();
+  if (!UUID.test(sourceId)) return [];
+  return listMergeTargets(user.id, sourceId);
+}
+
+export async function mergePreviewAction(sourceId: string, targetId: string): Promise<MergePreview | null> {
+  const user = await requireApprovedUser();
+  return previewMerge(user.id, sourceId, targetId);
+}
+
+/** Permanent: moves this chat's messages into the target and removes this chat. */
+export async function mergeChatAction(sourceId: string, targetId: string): Promise<{ error: string }> {
+  const user = await requireApprovedUser();
+  const r = await mergeConversation(user.id, sourceId, targetId);
+  if (!r.ok) return { error: r.error };
+  redirect(`/chat/${targetId}`);
 }

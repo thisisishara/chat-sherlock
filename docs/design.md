@@ -164,6 +164,14 @@ The export format is documented in [snapchat-export-format.md](snapchat-export-f
 - `src/server/importer/adapters.ts` maps each platform to `{ scan, commit }`; the worker jobs dispatch on `imports.platform`. Everything after normalization (dedupe, batch insert, stats, `conversation_imports`) is shared via `importConversation` / `refreshConversationStats` / `writeConversationImports` in `commit.ts`.
 - Generic format and how to add a platform: [generic-import-format.md](generic-import-format.md). Generic conversation keys are `generic:<key>`; Snapchat keys stay unprefixed.
 
+### As built: merging chats
+
+- **Merge** on a chat page (`src/components/chat/merge-chat.tsx` → `mergeConversation` in `src/server/data/merge.ts`) moves every message of the open chat into a chosen chat in one transaction, then deletes the source. Use case: the start of a conversation on another app (imported as generic JSON) folded into its Snapchat chat.
+- Message ids are kept (Ask citations still resolve); `sender_username` is rewritten to the target's names by `sender_is_me` (target "me" name, `counterpart_username`). Rows whose `content_hash` already exists in the target are dropped instead of duplicated. `message_media` follows its messages; `conversation_imports` rows are re-keyed and summed.
+- **Aliases** (`conversation_aliases`, migration `0011`): the source key and any keys already aliased to it now resolve to the target. `resolveConversationKey` is used by scan (`countExisting`) and commit (`importConversation`), so re-importing the source's export dedupes against the moved rows and adds new ones to the target under its names, without renaming it. Deleting the target cascades its aliases.
+- **Analysis:** the source's windows/events/entities/dossier are discarded (cascade). Moved ids above the target's watermark are picked up by the incremental run as usual; ids at or below it go to `analysis_state.backlog_message_ids`, which the window phase includes and then clears, and which counts as pending in the Analysis panel.
+- Ask thread scopes and saved source cards pointing at the source are re-pointed at the target. Refused while either chat has an analysis queued or running. Not undoable.
+
 ## User documentation
 
 `/docs` (signed-in, own layout, opened in a new tab from the sidebar **Docs** link) is the end-user guide: getting started, importing, the generic format, library, search, indexing/full analysis, Ask, settings, privacy, access. Content lives in `src/app/docs/content.tsx`; update it when user-visible behaviour changes.

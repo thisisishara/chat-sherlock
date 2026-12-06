@@ -22,6 +22,11 @@ export type AnalysisStatus = {
   pendingMessages: number;
 };
 
+/** SQL: the message (column `col`) still needs windowing: above the watermark, or merged in below it ($1 = conversation id). */
+const PENDING = (col: string) =>
+  `(${col} > coalesce((select watermark_message_id from analysis_state where conversation_id = $1), 0)
+    or ${col} = any(coalesce((select backlog_message_ids from analysis_state where conversation_id = $1), '{}')))`;
+
 export async function getAnalysisStatus(userId: string, conversationId: string): Promise<AnalysisStatus> {
   const p = getPool();
   const [st, w, ev, en, dos, pend] = await Promise.all([
@@ -32,7 +37,7 @@ export async function getAnalysisStatus(userId: string, conversationId: string):
     p.query("select 1 from dossiers where conversation_id = $1 and user_id = $2", [conversationId, userId]),
     p.query(
       `select count(*)::int n from messages m where m.conversation_id = $1 and m.user_id = $2 and m.body is not null and m.body <> ''
-         and m.id > coalesce((select watermark_message_id from analysis_state where conversation_id = $1), 0)`,
+         and ${PENDING("m.id")}`,
       [conversationId, userId],
     ),
   ]);
@@ -69,7 +74,7 @@ export async function estimate(userId: string, conversationId: string): Promise<
   const r = await getPool().query(
     `select count(*)::int n, coalesce(sum(length(body)), 0)::bigint chars from messages
      where conversation_id = $1 and user_id = $2 and body is not null and body <> ''
-       and id > coalesce((select watermark_message_id from analysis_state where conversation_id = $1), 0)`,
+       and ${PENDING("id")}`,
     [conversationId, userId],
   );
   const w = await getPool().query("select coalesce(sum(chars) filter (where embedding is null), 0)::bigint e, coalesce(sum(chars) filter (where extracted_at is null), 0)::bigint x from windows where conversation_id = $1 and user_id = $2", [conversationId, userId]);

@@ -46,13 +46,15 @@ async function buildNewWindows(c: Ctx): Promise<number> {
   const env = getEnv();
   const conv = await c.pool.query("select display_name from conversations where id = $1 and user_id = $2", [c.conversationId, c.userId]);
   if (!conv.rows[0]) throw new Error("Conversation not found");
-  const state = await c.pool.query("select watermark_message_id from analysis_state where conversation_id = $1", [c.conversationId]);
+  const state = await c.pool.query("select watermark_message_id, backlog_message_ids from analysis_state where conversation_id = $1", [c.conversationId]);
   const watermark = Number(state.rows[0]?.watermark_message_id ?? 0);
+  // Messages merged in from another chat with ids below the watermark (see data/merge.ts).
+  const backlog: string[] = state.rows[0]?.backlog_message_ids ?? [];
 
   const rows = await c.pool.query(
     `select id, sent_at_ms, sender_is_me, body from messages
-     where user_id = $1 and conversation_id = $2 and id > $3 order by sent_at_ms, id`,
-    [c.userId, c.conversationId, watermark],
+     where user_id = $1 and conversation_id = $2 and (id > $3 or id = any($4::bigint[])) order by sent_at_ms, id`,
+    [c.userId, c.conversationId, watermark, backlog],
   );
   if (rows.rows.length === 0) return 0;
   const newMark = rows.rows.reduce((mx, r) => Math.max(mx, Number(r.id)), watermark);
@@ -75,7 +77,7 @@ async function buildNewWindows(c: Ctx): Promise<number> {
       });
       await client.query(`insert into windows (user_id, conversation_id, message_ids, start_ms, end_ms, text, chars) values ${values.join(",")}`, params);
     }
-    await client.query("update analysis_state set watermark_message_id = $2, updated_at = now() where conversation_id = $1", [c.conversationId, newMark]);
+    await client.query("update analysis_state set watermark_message_id = $2, backlog_message_ids = '{}', updated_at = now() where conversation_id = $1", [c.conversationId, newMark]);
     await client.query("commit");
   } catch (e) {
     await client.query("rollback");

@@ -4,6 +4,7 @@ import { SearchButton } from "@/components/search-button";
 import { BackButton } from "@/components/back-button";
 import { backLabel, safeBack, withBack } from "@/lib/back";
 import { DeleteChat } from "@/components/chat/delete-chat";
+import { MergeChat } from "@/components/chat/merge-chat";
 import { AnalysisPanel } from "@/components/chat/analysis-panel";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export default async function ChatPage({ params, searchParams }: { params: Promi
           <Button variant="outline" nativeButton={false} render={<Link href={`/chat/${id}/media`} />}>Media</Button>
           <AnalysisPanel conversationId={id} />
           <Button variant="outline" nativeButton={false} render={<Link href={`/ask?scope=chat&chat=${id}`} />}>Ask about this chat</Button>
+          <MergeChat conversationId={id} name={convo.displayName} />
           <DeleteChat conversationId={id} name={convo.displayName} messageCount={convo.messageCount} />
         </div>
       </div>
