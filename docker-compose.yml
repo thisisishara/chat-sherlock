@@ -1,0 +1,61 @@
+# chat-sherlock — local stack. All persistent data lives under ./.local (untracked).
+name: chat-sherlock
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+  LOCAL_STORAGE_DIR: /data/storage
+  LOCAL_INBOX_DIR: /data/inbox
+  EMBED_DIMS: ${EMBED_DIMS:-1536}
+  PG_IMAGE: ${PG_IMAGE:-pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd}
+
+services:
+  db:
+    image: ${PG_IMAGE:-pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      # The Postgres MAJOR version is part of the path. Never reuse this dir across majors.
+      - ./.local/storage/postgres/17:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build: { context: ., target: tools }
+    depends_on:
+      db: { condition: service_healthy }
+    environment: *app-env
+    volumes:
+      - ./.local/storage:/data/storage
+    restart: "no"
+
+  app:
+    build: { context: ., target: runner }
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    env_file: .env
+    environment: *app-env
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes:
+      - ./.local/storage:/data/storage
+      - ./.local/inbox:/data/inbox:ro
+
+  worker:
+    build: { context: ., target: worker }
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    env_file: .env
+    environment: *app-env
+    volumes:
+      - ./.local/storage:/data/storage
+      - ./.local/inbox:/data/inbox:ro

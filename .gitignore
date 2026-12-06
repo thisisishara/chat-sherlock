@@ -3,28 +3,10 @@
 .env.*
 !.env.example
 
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.ruff_cache/
-.pytest_cache/
-.mypy_cache/
 
-# Local data and generated stores
+# Local data (your archive; never commit)
 .local/
-analyzer.db
-*.db
-chroma_db*
 
-# Frontend
-convolytics-ui/node_modules/
-convolytics-ui/.next/
-convolytics-ui/out/
-convolytics-ui/.vercel/
-convolytics-ui/*.tsbuildinfo
-convolytics-ui/next-env.d.ts
 
 # Tooling / OS
 .cursor/
@@ -36,3 +18,11 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# Node / Next
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.vercel/

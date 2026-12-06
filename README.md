@@ -1,76 +1,58 @@
-# Convolytics
+# chat-sherlock
 
-Conversation analysis and insight extraction. Upload a chat export, run an LLM pipeline over it, then ask questions against the extracted events, entities, and retrieved message windows.
+Import Snapchat data backups, browse 1:1 chats with their media, and ask questions about them. Local, multi-user, invite-only (GitHub sign-in, admin approval).
 
-The FastAPI backend serves both the `/api` routes and the built Next.js UI.
+Status: **steps 1–2 done** (foundation; GitHub sign-in with admin approval). Importer, viewer, analysis and Ask follow the plan in [docs/design.md](docs/design.md).
 
 ## Requirements
 
-- Python 3.12+
-- Node.js 20+ and npm
-- API keys for the providers you plan to use (OpenAI, Anthropic, Gemini, and/or OpenRouter)
-
-## Setup
-
-```bash
-git clone <your-repo-url>
-cd convolytics
-
-cp .env.example .env
-# edit .env and add provider keys
-
-# backend
-uv sync
-# or: python -m venv .venv && .venv/Scripts/activate && pip install -e .
-
-# frontend (needed for the first UI build)
-cd convolytics-ui
-npm install
-cd ..
-```
+Docker Desktop, Node 22+.
 
 ## Run
 
-Build the UI and start the API + static frontend on http://127.0.0.1:8000:
-
 ```bash
-uv run convolytics
+cp .env.example .env     # fill in AUTH_GITHUB_ID / AUTH_GITHUB_SECRET and provider keys
+docker compose up -d --build
+open http://localhost:3000
 ```
 
-Useful flags:
+`/api/health` reports database, pgvector and schema versions.
+
+## Sign-in
+
+Create a GitHub OAuth app (Settings → Developer settings → OAuth Apps) with homepage `http://localhost:3000` and callback `http://localhost:3000/api/auth/callback/github`, put its id and secret in `.env`, and restart. `thisisishara` is always admin and approved; everyone else lands on "Approval needed" until approved at `/admin/users`.
+
+## Importing a backup
+
+Request your data from Snapchat (Settings → My Data, JSON format) and open **Import**. Either upload the `.zip` in the browser or drop it in `.local/inbox/` and press Scan (better for multi‑GB files). Pick conversations, import. Importing a newer backup later only adds new messages and links media that was missing before. Group chats are skipped. Details: [docs/snapchat-export-format.md](docs/snapchat-export-format.md).
+
+For a quick check against a scratch database: `npm run dev:import -- /path/to/backup.zip` (prints counts only).
+
+## Analysis and search
+
+**Ask** is a research agent: it searches, counts and reads your chats with tools (exact words, meaning, date ranges, events, people), and cites the exact messages. Set `ASK_LLM_MODEL` for a stronger model than the bulk analysis uses; the answer's *How I found this* shows every step.
+
+**Search** (sidebar) finds individual messages: partial words, accent/case-insensitive, `"phrases"`, `-exclude`, typo suggestions, plus *Meaning* mode (needs an indexed chat; sends the query and nearby passages to your provider).
+
+Open a chat → **Analysis**. *Index for search* embeds the chat so the search box's **Meaning** mode works; *Full analysis* also extracts events, people and places and keeps a dossier. Both send the chat's text to your provider after you confirm. Set `OPENAI_API_KEY` (and `DEFAULT_LLM_MODEL` for full analysis) in `.env`, or add your own key under **Settings**.
+
+## Develop
 
 ```bash
-uv run convolytics --host 127.0.0.1 --port 8000
-uv run convolytics --skip-ui-build   # reuse an existing convolytics-ui/out
-uv run convolytics --no-reload       # disable Python auto-reload
+npm install
+npm run db:up            # just the database
+npm run db:migrate       # apply drizzle/*.sql
+npm run dev              # http://localhost:3000
+npm run worker           # in a second terminal: runs import jobs (compose does this in the `worker` service)
+npm run check            # lint + typecheck + tests (tests use a throwaway <db>_test database)
+npm run smoke            # black-box checks against the running docker stack
 ```
 
-Open the app, add providers in Settings, upload a conversation, create a project, then chat once processing completes.
+## Your data
 
-## Development
+Everything persistent is under `.local/` (gitignored): Postgres data, media, backups. See [docs/data-and-migrations.md](docs/data-and-migrations.md) for pinned versions, backup/restore and how to upgrade Postgres.
 
 ```bash
-uv run pytest
-uv run format-backend
-uv run format-frontend
-uv run format-all
+npm run db:backup
+npm run db:restore -- .local/backups/<timestamp>
 ```
-
-Frontend-only iteration (static export still lives in `convolytics-ui/`):
-
-```bash
-cd convolytics-ui
-npm run dev          # Next.js on :3000; API remains on :8000
-npm run build
-npm run typecheck
-```
-
-The production-style path is still `uv run convolytics`, which builds the export and serves it from FastAPI.
-
-## Docs
-
-- [Architecture](docs/architecture.md)
-
-## What not to commit
-
-Keep `.env`, SQLite (`analyzer.db`), Chroma directories (`chroma_db*`), `.venv/`, `node_modules/`, and build output (`.next/`, `out/`) local. They are gitignored.

@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.local
+.env
+.env.*
+!.env.example
+*.zip
+docs
+Dockerfile
+docker-compose.yml
