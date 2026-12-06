@@ -98,7 +98,8 @@ export async function startAnalysis(user: User, conversationId: string, depth: D
   await buildDeps(user, { embed: true, llm: depth === "full" });
   const q = await getPool().query(
     `insert into analysis_state (conversation_id, user_id, status, depth, error, progress) values ($1, $2, 'queued', $3, null, null)
-     on conflict (conversation_id) do update set status = 'queued', depth = $3, error = null, progress = null, updated_at = now()
+     on conflict (conversation_id) do update set status = 'queued', error = null, progress = null, updated_at = now(),
+       depth = case when analysis_state.depth = 'full' then 'full' else $3 end -- never downgraded here; see runLocked
      where analysis_state.status not in ('queued', 'running')
      returning 1`,
     [conversationId, user.id, depth],

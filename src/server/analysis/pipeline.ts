@@ -22,7 +22,7 @@ async function setState(c: Ctx, patch: { status?: string; progress?: unknown; er
        status = coalesce($3, analysis_state.status),
        progress = $4,
        error = $5,
-       depth = coalesce($6, analysis_state.depth),
+       depth = case when $6::text is null or analysis_state.depth = 'full' then analysis_state.depth else $6 end,
        last_run_at = case when $3 in ('completed', 'failed') then now() else analysis_state.last_run_at end,
        updated_at = now()`,
     [c.conversationId, c.userId, patch.status ?? null, patch.progress === undefined ? null : JSON.stringify(patch.progress), patch.error ?? null, patch.depth ?? null],
@@ -256,6 +256,13 @@ async function runLocked(c: Ctx, depth: Depth, deps: AiDeps) {
         await setState(c, { progress: { phase: "dossier", done: 0, total: 1, label: "Updating the dossier" } });
         await updateDossier(c, deps.llm);
       }
+    }
+    // A "full" chat stays full after an index-only run, unless that run left passages without extraction.
+    if (depth === "index") {
+      await c.pool.query(
+        "update analysis_state set depth = 'index' where conversation_id = $1 and exists (select 1 from windows where conversation_id = $1 and extracted_at is null)",
+        [c.conversationId],
+      );
     }
     await setState(c, { status: "completed", progress: null });
   } catch (e) {

@@ -96,6 +96,22 @@ describe("analysis pipeline", () => {
     expect(deps.calls.llm).toBe(0); // index depth never calls the LLM
   });
 
+  it("an index run keeps a fully analysed chat labelled full unless it leaves unextracted passages", async () => {
+    await resetDb();
+    const user = await makeUser("depth", { approved: true });
+    const convo = await load(user.id, backup1, "d1");
+    await runAnalysis(user.id, convo, "full", fakeDeps());
+    await runAnalysis(user.id, convo, "index", fakeDeps()); // nothing new
+    expect(await getAnalysisStatus(user.id, convo)).toMatchObject({ depth: "full", pendingMessages: 0 });
+
+    const later: FixtureBackup = { ...backup1, conversations: { alex: [...backup1.conversations.alex, ...chat(T0 + 3 * 86_400_000, [["alex", "dinner at the new ramen place?"], ["me_user", "ramen sounds perfect"]])] } };
+    await load(user.id, later, "d2");
+    await runAnalysis(user.id, convo, "index", fakeDeps()); // new passage, embedded but not extracted
+    expect((await getAnalysisStatus(user.id, convo)).depth).toBe("index");
+    await runAnalysis(user.id, convo, "full", fakeDeps());
+    expect(await getAnalysisStatus(user.id, convo)).toMatchObject({ depth: "full", extracted: 3 });
+  });
+
   it("keeps working when the model replies with junk for a batch", async () => {
     await resetDb();
     const user = await makeUser("junk", { approved: true });
